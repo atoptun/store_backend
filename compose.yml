@@ -1,0 +1,130 @@
+services:
+  web:
+    # Build the image from the Dockerfile in the current directory
+    build: .
+    command: uv run python -m debugpy --listen 0.0.0.0:5678 -m fastapi dev --host 0.0.0.0
+
+    # Host the FastAPI application on port 8000
+    ports:
+      - "8000:8000" # fastapi
+      - "5678:5678" # debugpy
+    environment:
+      # Include development dependencies when working locally
+      - UV_NO_DEV=0
+      - LOG_NAME=shop_api
+      - LOG_FILE=/app/logs/web.log
+    env_file:
+      - .env
+
+    # Run as root during development so the environment is mutable
+    # Alternatively, you could set `UV_PROJECT_ENVIRONMENT` to a path owned by the non-root user
+    user: root
+
+    volumes:
+      - ./logs:/app/logs
+
+    develop:
+      # Create a `watch` configuration to update the app
+      # https://docs.docker.com/compose/file-watch/#compose-watch-versus-bind-mounts
+      watch:
+        # Sync the working directory with the `/app` directory in the container
+        - action: sync
+          path: ./app
+          target: /app/app
+          # Exclude the project virtual environment — it could be for a
+          # different platform in the container
+          # ignore:
+          #   - .venv/
+          #   - .vscode/
+          #   - data/
+          #   - locus/
+          #   - logs/
+        # Rebuild the image if dependencies change by checking uv.lock
+        - action: rebuild
+          path: ./uv.lock
+
+    depends_on:
+      - redis
+      - mongo
+
+  celery_worker:
+    build: .
+    command: >
+      celery -A app.worker.celery_app worker 
+      -n worker@%h 
+      --loglevel=info 
+      --concurrency=4 
+      --max-tasks-per-child=500
+    environment:
+      - UV_NO_DEV=0
+      - LOG_NAME=celery_worker
+      - LOG_FILE=/app/logs/celery_worker.log
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs
+
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./app
+          target: /app/app
+        - action: rebuild
+          path: ./uv.lock
+
+    depends_on:
+      - web
+
+  flower:
+    build: .
+    command: celery -A app.worker.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
+    env_file:
+      - .env
+    volumes:
+      - ./logs:/app/logs
+
+    develop:
+      watch:
+        - action: sync+restart
+          path: ./app
+          target: /app/app
+        - action: rebuild
+          path: ./uv.lock
+
+    depends_on:
+      - celery_worker
+
+  redis:
+    image: redis:latest
+    ports:
+      - "6389:6379"
+
+  mongo:
+    image: mongodb/mongodb-community-server:8.3-ubi9-slim
+    container_name: mongo
+    # stop_grace_period: 30s
+    restart: always
+    ports:
+      - "27018:27017"
+    environment:
+      - MONGODB_INITDB_ROOT_USERNAME=root
+      - MONGODB_INITDB_ROOT_PASSWORD=root
+      - MONGODB_INITDB_DATABASE=shop_db
+    volumes:
+      - mongo_data:/data/db
+
+  locust:
+    image: locustio/locust:latest
+    ports:
+      - "8089:8089"
+    volumes:
+      - ./locust:/mnt/locust
+    command: -f /mnt/locust/locust_script.py --host http://web:8000
+
+    depends_on:
+      - web
+
+volumes:
+  mongo_data:
