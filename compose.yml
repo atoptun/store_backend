@@ -1,7 +1,9 @@
 services:
   web:
     # Build the image from the Dockerfile in the current directory
-    build: .
+    build:
+      context: .
+      target: development
     command: uv run python -m debugpy --listen 0.0.0.0:5678 -m fastapi dev --host 0.0.0.0
 
     # Host the FastAPI application on port 8000
@@ -21,7 +23,9 @@ services:
     user: root
 
     volumes:
-      - ./logs:/app/logs
+      - ./logs/dev:/app/logs
+      - /app/.venv/
+      - /root/.cache/uv/
 
     develop:
       # Create a `watch` configuration to update the app
@@ -48,13 +52,17 @@ services:
       - mongo
 
   celery_worker:
-    build: .
+    build:
+      context: .
+      target: development
     command: >
       celery -A app.worker.celery_app worker 
       -n worker@%h 
-      --loglevel=info 
+      --loglevel=debug 
       --concurrency=4 
-      --max-tasks-per-child=500
+      --time-limit=360 
+      --soft-time-limit=330
+      --events
     environment:
       - UV_NO_DEV=0
       - LOG_NAME=celery_worker
@@ -62,7 +70,7 @@ services:
     env_file:
       - .env
     volumes:
-      - ./logs:/app/logs
+      - ./logs/dev:/app/logs
 
     develop:
       watch:
@@ -76,14 +84,16 @@ services:
       - web
 
   flower:
-    build: .
+    build:
+      context: .
+      target: development
     command: celery -A app.worker.celery_app flower --port=5555
     ports:
       - "5555:5555"
     env_file:
       - .env
     volumes:
-      - ./logs:/app/logs
+      - ./logs/dev:/app/logs
 
     develop:
       watch:
@@ -109,9 +119,9 @@ services:
     ports:
       - "27018:27017"
     environment:
-      - MONGODB_INITDB_ROOT_USERNAME=root
-      - MONGODB_INITDB_ROOT_PASSWORD=root
-      - MONGODB_INITDB_DATABASE=shop_db
+      - MONGODB_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER}
+      - MONGODB_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
+      - MONGODB_INITDB_DATABASE=${MONGO_DEFAULT_DB}
     volumes:
       - mongo_data:/data/db
 
@@ -121,7 +131,7 @@ services:
       - "8089:8089"
     volumes:
       - ./locust:/mnt/locust
-    command: -f /mnt/locust/locust_script.py --host http://web:8000
+    command: -f /mnt/locust/locust_script.py --host http://web:8000 --class-picker
 
     depends_on:
       - web

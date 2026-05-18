@@ -1,0 +1,101 @@
+services:
+  web:
+    # Build the image from the Dockerfile in the current directory
+    build:
+      context: .
+      target: production
+    # command: fastapi run --host 0.0.0.0 --port 8000 --workers 4
+    command: >
+      gunicorn app.main:app 
+      --workers 6 
+      --worker-class uvicorn.workers.UvicornWorker 
+      --bind 0.0.0.0:8000 
+      --timeout 120
+      --error-logfile /app/logs/gunicorn_error.log
+      --access-logfile /app/logs/gunicorn_access.log
+
+    # Host the FastAPI application on port 8000
+    ports:
+      - "8000:8000" # fastapi
+    environment:
+      - LOG_NAME=shop_api
+      - LOG_FILE=/app/logs/web.log
+    env_file:
+      - .env
+    volumes:
+      - ./logs/prod:/app/logs
+    depends_on:
+      - redis
+      - mongo
+
+  celery_worker:
+    build:
+      context: .
+      target: production
+    command: >
+      celery -A app.worker.celery_app worker 
+      -n worker@%h 
+      --loglevel=info
+      --concurrency=4 
+      --time-limit=360 
+      --soft-time-limit=330
+      --events
+    environment:
+      - LOG_NAME=celery_worker
+      - LOG_FILE=/app/logs/celery_worker.log
+    env_file:
+      - .env
+    volumes:
+      - ./logs/prod:/app/logs
+    depends_on:
+      - web
+
+  flower:
+    build:
+      context: .
+      target: production
+    command: celery -A app.worker.celery_app flower --port=5555
+    ports:
+      - "5555:5555"
+    environment:
+      - LOG_NAME=flower
+      - LOG_FILE=/app/logs/celery_flower.log
+    env_file:
+      - .env
+    volumes:
+      - ./logs/prod:/app/logs
+    depends_on:
+      - celery_worker
+
+  redis:
+    image: redis:latest
+    ports:
+      - "6389:6379"
+
+  mongo:
+    image: mongodb/mongodb-community-server:8.3-ubi9-slim
+    container_name: mongo
+    # stop_grace_period: 30s
+    restart: always
+    ports:
+      - "27018:27017"
+    environment:
+      - MONGODB_INITDB_ROOT_USERNAME=${MONGO_ROOT_USER}
+      - MONGODB_INITDB_ROOT_PASSWORD=${MONGO_ROOT_PASSWORD}
+      - MONGODB_INITDB_DATABASE=${MONGO_DEFAULT_DB}
+    volumes:
+      - mongo_data_prod:/data/db
+
+  locust:
+    image: locustio/locust:latest
+    ports:
+      - "8089:8089"
+    volumes:
+      - ./locust:/mnt/locust
+    command: -f /mnt/locust/locust_script.py --host http://web:8000 --class-picker
+
+    depends_on:
+      - web
+
+volumes:
+  mongo_data_prod:

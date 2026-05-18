@@ -1,4 +1,4 @@
-## Install
+# Install
 
 Install `sentry-sdk` from PyPI:
 

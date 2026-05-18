@@ -10,6 +10,10 @@ wheels/
 .venv
 
 
-logs/**
+/logs/**
+!/logs/dev/
+!/logs/prod/
+!/logs/dev/.gitkeep
+!/logs/prod/.gitkeep
 .env
 

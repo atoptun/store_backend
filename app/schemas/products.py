@@ -1,3 +1,4 @@
+from typing import Optional
 from pydantic import BaseModel, Field
 
 
@@ -8,5 +9,5 @@ class ProductPurshaseRequest(BaseModel):
 
 
 class ProductPurshaseResponse(BaseModel):
-    task_id: str = Field(..., description="ID of the Celery task processing the purchase")
+    task_id: Optional[str] = Field(None, description="ID of the Celery task processing the purchase")
     status: str = Field(..., description="Status of the purchase operation")

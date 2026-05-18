@@ -119,6 +119,8 @@ def purchase_product(product_id: int, quantity: int) -> dict[str, str]:
     """
     try:
         products_collection = get_mongo_db_sync()["products"]
+
+        # Add explicit timeout for the operation
         product = products_collection.find_one_and_update(
             {
                 "product_id": product_id,
@@ -133,6 +135,44 @@ def purchase_product(product_id: int, quantity: int) -> dict[str, str]:
             product_exist = products_collection.find_one(
                 {"product_id": product_id})
             if not product_exist:
+                logger.warning(f"Product {product_id} not found")
+                return {"status": "Product not found"}
+            else:
+                logger.warning(
+                    f"Not enough stock for product {product_id}: requested {quantity}")
+                return {"status": "Not enough stock available"}
+
+        # logger.debug(
+        #     f"Product {product_id} purchased successfully, new stock: {product['stock']}")
+        return {
+            "status": "success",
+        }
+    except Exception as e:
+        logger.error(
+            f"Error purchasing product {product_id}: {str(e)}", exc_info=True)
+        raise
+
+
+async def purchase_product_async(product_id: int, quantity: int) -> dict[str, str]:
+    """
+    Purchases a product from the inventory (async).
+    """
+    try:
+        products_collection = get_mongo_db_async()["products"]
+        product = await products_collection.find_one_and_update(
+            {
+                "product_id": product_id,
+                "stock": {"$gte": quantity}
+            },
+            {
+                "$inc": {"stock": -quantity}
+            },
+            return_document=True
+        )
+        if not product:
+            product_exist = await products_collection.find_one(
+                {"product_id": product_id})
+            if not product_exist:
                 return {"status": "Product not found"}
             else:
                 return {"status": "Not enough stock available"}
@@ -142,5 +182,5 @@ def purchase_product(product_id: int, quantity: int) -> dict[str, str]:
         }
     except Exception as e:
         logger.error(
-            f"Error purchasing product {product_id}: {str(e)}", exc_info=True)
-        return {"status": "An error occurred during purchase"}
+            f"Error purchasing product (async) {product_id}: {str(e)}", exc_info=True)
+        return {"status": "An error occurred during purchase (async)"}

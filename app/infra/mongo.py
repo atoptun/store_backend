@@ -17,9 +17,11 @@ def get_mongo_client_async() -> AsyncMongoClient:
         _async_client = AsyncMongoClient(
             settings.mongodb_uri,
             appname=settings.app_name,
-            maxPoolSize=50,
-            minPoolSize=1,
+            maxPoolSize=100,
+            minPoolSize=10,
             retryWrites=True,
+            serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=10000,
         )
     return _async_client
 
@@ -49,9 +51,11 @@ def get_mongo_client_sync() -> MongoClient:
         _sync_client = MongoClient(
             settings.mongodb_uri,
             appname=settings.app_name,
-            maxPoolSize=50,
-            minPoolSize=1,
+            maxPoolSize=100,
+            minPoolSize=10,
             retryWrites=True,
+            serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=10000,
         )
     return _sync_client
 

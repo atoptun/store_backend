@@ -8,6 +8,7 @@ from app.worker import celery_app
 
 from app.repos import products
 from app.schemas.products import ProductPurshaseRequest, ProductPurshaseResponse
+from app.tasks.products import purchase_product_task
 
 
 @asynccontextmanager
@@ -37,11 +38,24 @@ async def root():
 
 
 @app.post("/purchase")
-async def purchase(payload: ProductPurshaseRequest) -> ProductPurshaseResponse:
-    task = celery_app.send_task( 
-        "app.tasks.products.purchase_product_task",
-        args=[payload.user_id, payload.product_id, payload.purchased_count]
-    )
-    result = {'task_id': task.id, 'status': task.status}
+def purchase(payload: ProductPurshaseRequest) -> ProductPurshaseResponse:
+    # task = celery_app.send_task(
+    #     "app.tasks.products.purchase_product_task",
+    #     args=[payload.user_id, payload.product_id, payload.purchased_count]
+    # )
+    task = purchase_product_task.delay(
+        user_id=payload.user_id,
+        product_id=payload.product_id,
+        purchased_count=payload.purchased_count
+    )  # type: ignore
+    # result = {'task_id': task.id, 'status': task.status}
+    result = {'status': 'success'}
+
+    return ProductPurshaseResponse(**result)
+
+
+@app.post("/purchase_direct")
+async def purchase_direct(payload: ProductPurshaseRequest) -> ProductPurshaseResponse:
+    result = await products.purchase_product_async(payload.product_id, payload.purchased_count)
 
     return ProductPurshaseResponse(**result)
